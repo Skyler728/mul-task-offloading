@@ -1,0 +1,109 @@
+# Docker Compose 最小云边协同测试集群：1 云服务器 + 3 边缘服务器 + 1 列车测试端。
+# 部署条件：需运行在已安装 Docker Daemon 的 Linux 云主机 / Google Cloud VM / Codespaces 等环境；
+#          本机 Windows 未安装 Docker，且 Google Colab 非特权容器无法启动 dockerd，故在两处改用
+#          run_local_cluster.py 以完全相同的 4 个独立 OS 进程 + TCP/HTTP 端口运行。
+# 语义边界：同机多容器 / 同机多进程均非物理异地基站，容器网络不等于真实高铁无线链路。
+# 时间域：wall_clock_measurement，严禁与 Python 离散事件仿真逻辑时延混合统计。
+version: "3.9"
+
+services:
+  cloud-server:
+    build: ./cloud_server
+    container_name: rp_cloud_0
+    environment:
+      - NODE_ID=CLOUD-0
+      - PORT=8000
+      - MAX_WORKERS=4
+      - CPU_GHZ=100.0
+      - EDGE_ENDPOINTS=ES00=edge-1:8080,ES01=edge-2:8080,ES02=edge-3:8080
+    ports:
+      - "18000:8000"
+    networks:
+      - rail_cloud_edge_net
+    mem_limit: 2048m
+    cpus: 2.0
+
+  edge-1:
+    build: ./edge_node
+    container_name: rp_edge_1
+    depends_on:
+      - cloud-server
+    environment:
+      - NODE_ROLE=edge
+      - NODE_ID=ES00
+      - PORT=8080
+      - CPU_GHZ=20.0
+      - MAX_WORKERS=2
+      - OVERLOAD_QUEUE_LIMIT=2
+      - CLOUD_ENDPOINT=cloud-server:8000
+      - PEER_ENDPOINTS=ES00=edge-1:8080,ES01=edge-2:8080,ES02=edge-3:8080
+    ports:
+      - "18081:8080"
+    networks:
+      - rail_cloud_edge_net
+    mem_limit: 1024m
+    cpus: 1.0
+
+  edge-2:
+    build: ./edge_node
+    container_name: rp_edge_2
+    depends_on:
+      - cloud-server
+    environment:
+      - NODE_ROLE=edge
+      - NODE_ID=ES01
+      - PORT=8080
+      - CPU_GHZ=20.0
+      - MAX_WORKERS=2
+      - OVERLOAD_QUEUE_LIMIT=2
+      - CLOUD_ENDPOINT=cloud-server:8000
+      - PEER_ENDPOINTS=ES00=edge-1:8080,ES01=edge-2:8080,ES02=edge-3:8080
+    ports:
+      - "18082:8080"
+    networks:
+      - rail_cloud_edge_net
+    mem_limit: 1024m
+    cpus: 1.0
+
+  edge-3:
+    build: ./edge_node
+    container_name: rp_edge_3
+    depends_on:
+      - cloud-server
+    environment:
+      - NODE_ROLE=edge
+      - NODE_ID=ES02
+      - PORT=8080
+      - CPU_GHZ=20.0
+      - MAX_WORKERS=2
+      - OVERLOAD_QUEUE_LIMIT=2
+      - CLOUD_ENDPOINT=cloud-server:8000
+      - PEER_ENDPOINTS=ES00=edge-1:8080,ES01=edge-2:8080,ES02=edge-3:8080
+    ports:
+      - "18083:8080"
+    networks:
+      - rail_cloud_edge_net
+    mem_limit: 1024m
+    cpus: 1.0
+
+  train-1:
+    build: ./train_node
+    container_name: rp_train_1
+    depends_on:
+      - cloud-server
+      - edge-1
+      - edge-2
+      - edge-3
+    environment:
+      - NODE_ROLE=train
+      - NODE_ID=T1
+      - CLOUD_ENDPOINT=cloud-server:8000
+      - EDGE_ENDPOINTS=ES00=edge-1:8080,ES01=edge-2:8080,ES02=edge-3:8080
+    networks:
+      - rail_cloud_edge_net
+    mem_limit: 512m
+    cpus: 0.5
+
+networks:
+  rail_cloud_edge_net:
+    driver: bridge
